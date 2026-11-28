@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-28T09:22:36Z",
+  "overallStatus": "operational",
+  "schedule": {
+    "cron": "*/15 * * * *",
+    "cadenceShort": "15 min",
+    "cadenceLong": "every 15 minutes"
+  },
+  "settings": {
+    "siteTitle": "Rabus Project Status Page",
+    "siteSubtitle": "Live Service Telemetry",
+    "maxHistory": 500,
+    "timelineSlots": 50,
+    "autoRefreshSeconds": 60
+  },
+  "endpoints": [
+    {
+      "id": "schwing-stampf-sus-web",
+      "section": "Schwing & Stampf",
+      "name": "SuS Web",
+      "url": "https://app.schwingundstampf.ch/ssr/health",
+      "expectedStatus": 200,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 556,
+      "error": null,
+      "checkedAt": "2026-11-28T09:22:35Z",
+      "lastChangeAt": "2026-11-28T09:22:35Z",
+      "uptimePercent": 100.0,
+      "history": [
+        {
+          "t": "2026-11-28T09:22:35Z",
+          "s": "up",
+          "c": 200,
+          "ms": 556
+        }
+      ]
+    },
+    {
+      "id": "schwing-stampf-sus-api",
+      "section": "Schwing & Stampf",
+      "name": "SuS API",
+      "url": "https://app.schwingundstampf.ch/api/healthz",
+      "expectedStatus": 200,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 637,
+      "error": null,
+      "checkedAt": "2026-11-28T09:22:35Z",
+      "lastChangeAt": "2026-11-28T09:22:35Z",
+      "uptimePercent": 100.0,
+      "history": [
+        {
+          "t": "2026-11-28T09:22:35Z",
+          "s": "up",
+          "c": 200,
+          "ms": 637
+        }
+      ]
+    },
+    {
+      "id": "schwing-stampf-shelf-web",
+      "section": "Schwing & Stampf",
+      "name": "Shelf Web",
+      "url": "https://shelf.schwingundstampf.ch/",
+      "expectedStatus": 200,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 1589,
+      "error": null,
+      "checkedAt": "2026-11-28T09:22:35Z",
+      "lastChangeAt": "2026-11-28T09:22:35Z",
+      "uptimePercent": 100.0,
+      "history": [
+        {
+          "t": "2026-11-28T09:22:35Z",
+          "s": "up",
+          "c": 200,
+          "ms": 1589
+        }
+      ]
+    },
+    {
+      "id": "schwing-stampf-shelf-auth",
+      "section": "Schwing & Stampf",
+      "name": "Shelf Auth",
+      "url": "https://shelf.schwingundstampf.ch/auth/v1/health",
+      "expectedStatus": 200,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 732,
+      "error": null,
+      "checkedAt": "2026-11-28T09:22:35Z",
+      "lastChangeAt": "2026-11-28T09:22:35Z",
+      "uptimePercent": 100.0,
+      "history": [
+        {
+          "t": "2026-11-28T09:22:35Z",
+          "s": "up",
+          "c": 200,
+          "ms": 732
+        }
+      ]
+    },
+    {
+      "id": "schwing-stampf-shelf-storage",
+      "section": "Schwing & Stampf",
+      "name": "Shelf Storage",
+      "url": "https://shelf.schwingundstampf.ch/storage/v1/status",
+      "expectedStatus": 200,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 945,
+      "error": null,
+      "checkedAt": "2026-11-28T09:22:35Z",
+      "lastChangeAt": "2026-11-28T09:22:35Z",
+      "uptimePercent": 100.0,
+      "history": [
+        {
+          "t": "2026-11-28T09:22:35Z",
+          "s": "up",
+          "c": 200,
+          "ms": 945
+        }
+      ]
+    },
+    {
+      "id": "homelab-rabus-me",
+      "section": "Homelab",
+      "name": "rabus.me",
+      "url": "https://rabus.me/api/health",
+      "expectedStatus": 200,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 565,
+      "error": null,
+      "checkedAt": "2026-11-28T09:22:35Z",
+      "lastChangeAt": "2026-11-28T09:22:35Z",
+      "uptimePercent": 100.0,
+      "history": [
+        {
+          "t": "2026-11-28T09:22:35Z",
+          "s": "up",
+          "c": 200,
+          "ms": 565
+        }
+      ]
+    },
+    {
+      "id": "homelab-public-transport-spy",
+      "section": "Homelab",
+      "name": "Public Transport Spy",
+      "url": "https://pts.rabus.me/",
+      "expectedStatus": 200,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 656,
+      "error": null,
+      "checkedAt": "2026-11-28T09:22:35Z",
+      "lastChangeAt": "2026-11-28T09:22:35Z",
+      "uptimePercent": 100.0,
+      "history": [
+        {
+          "t": "2026-11-28T09:22:35Z",
+          "s": "up",
+          "c": 200,
+          "ms": 656
+        }
+      ]
+    },
+    {
+      "id": "homelab-homelab-grafana",
+      "section": "Homelab",
+      "name": "Homelab Grafana",
+      "url": "https://grafana.rabus.me/api/health",
+      "expectedStatus": 200,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 467,
+      "error": null,
+      "checkedAt": "2026-11-28T09:22:35Z",
+      "lastChangeAt": "2026-11-28T09:22:35Z",
+      "uptimePercent": 100.0,
+      "history": [
+        {
+          "t": "2026-11-28T09:22:35Z",
+          "s": "up",
+          "c": 200,
+          "ms": 467
+        }
+      ]
+    }
+  ]
+}

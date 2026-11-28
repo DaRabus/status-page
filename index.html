@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>System Status — Infrastructure Telemetry</title>
+  <meta name="description" content="Live operational status, uptime history, and latency telemetry." />
+  <meta name="color-scheme" content="dark" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #080a0e;
+      --bg-surface: #0f131b;
+      --bg-elevated: #151b26;
+      --bg-slot-empty: #1b2230;
+      --border-subtle: rgba(255, 255, 255, 0.075);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --up: #10b981;
+      --up-soft: rgba(16, 185, 129, 0.14);
+      --up-border: rgba(16, 185, 129, 0.32);
+      --degraded: #f59e0b;
+      --degraded-soft: rgba(245, 158, 11, 0.14);
+      --degraded-border: rgba(245, 158, 11, 0.34);
+      --down: #ef4444;
+      --down-soft: rgba(239, 68, 68, 0.14);
+      --down-border: rgba(239, 68, 68, 0.36);
+      --accent: #38bdf8;
+      --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+      --font-body: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 6px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(56, 189, 248, 0.08), transparent 65%),
+        radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.045) 1px, transparent 0);
+      background-size: 100% 100%, 24px 24px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 36px 20px 64px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--up);
+      box-shadow: 0 0 10px var(--up);
+    }
+
+    h1 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.65rem, 3vw, 2.2rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+      line-height: 1.1;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .updated-meta {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      text-align: right;
+    }
+
+    .btn-refresh {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 160ms ease, border-color 160ms ease, transform 120ms ease;
+    }
+
+    .btn-refresh:hover {
+      background: var(--bg-elevated);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+
+    .btn-refresh:active {
+      transform: translateY(1px);
+    }
+
+    .btn-refresh:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+
+    .btn-refresh svg {
+      width: 14px;
+      height: 14px;
+      transition: transform 360ms ease;
+    }
+
+    .btn-refresh.spinning svg {
+      animation: spin 0.7s linear infinite;
+    }
+
+    /* Overall Hero Banner */
+    .hero {
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border-subtle);
+      background: linear-gradient(180deg, rgba(21, 27, 38, 0.92), rgba(15, 19, 27, 0.96));
+      padding: 22px 24px;
+      margin-bottom: 32px;
+      box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.75);
+    }
+
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: var(--up);
+      opacity: 0.85;
+    }
+
+    .hero.state-operational {
+      border-color: var(--up-border);
+    }
+    .hero.state-operational::before {
+      background: linear-gradient(90deg, var(--up), rgba(56, 189, 248, 0.7));
+    }
+
+    .hero.state-degraded {
+      border-color: var(--degraded-border);
+    }
+    .hero.state-degraded::before {
+      background: var(--degraded);
+    }
+
+    .hero.state-outage {
+      border-color: var(--down-border);
+    }
+    .hero.state-outage::before {
+      background: var(--down);
+    }
+
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+
+    .hero-status {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .pulse-ring {
+      position: relative;
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      background: var(--up);
+    }
+
+    .state-operational .pulse-ring {
+      background: var(--up);
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.65);
+    }
+    .state-degraded .pulse-ring {
+      background: var(--degraded);
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.65);
+    }
+    .state-outage .pulse-ring {
+      background: var(--down);
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.7);
+    }
+
+    .pulse-ring::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border-radius: 999px;
+      border: 1px solid currentColor;
+      opacity: 0;
+      animation: pulse-out 2.4s ease-out infinite;
+    }
+
+    .state-operational .pulse-ring::after { color: var(--up); }
+    .state-degraded .pulse-ring::after { color: var(--degraded); }
+    .state-outage .pulse-ring::after { color: var(--down); }
+
+    .hero-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 1.32rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .hero-sub {
+      margin: 2px 0 0;
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    .hero-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .stat-box {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .stat-label {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .stat-value {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 1.08rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    /* Sections */
+    .sections {
+      display: flex;
+      flex-direction: column;
+      gap: 30px;
+    }
+
+    .section-block {
+      animation: rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      padding: 0 2px;
+    }
+
+    .section-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 1.08rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .section-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+    }
+
+    .section-pill.up {
+      color: var(--up);
+      background: var(--up-soft);
+      border-color: var(--up-border);
+    }
+
+    .section-pill.warn {
+      color: var(--degraded);
+      background: var(--degraded-soft);
+      border-color: var(--degraded-border);
+    }
+
+    .section-pill.down {
+      color: var(--down);
+      background: var(--down-soft);
+      border-color: var(--down-border);
+    }
+
+    .section-latency {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Endpoint Card */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      transition: border-color 160ms ease, background-color 160ms ease;
+    }
+
+    .card:hover {
+      border-color: var(--border-strong);
+      background: #111621;
+    }
+
+    .card.is-down {
+      border-color: var(--down-border);
+    }
+
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .service-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .service-name-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .service-name {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 1.02rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .status-badge.up {
+      color: var(--up);
+      background: var(--up-soft);
+      border: 1px solid var(--up-border);
+    }
+
+    .status-badge.down {
+      color: var(--down);
+      background: var(--down-soft);
+      border: 1px solid var(--down-border);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: currentColor;
+    }
+
+    .service-url {
+      font-family: var(--font-mono);
+      font-size: 0.77rem;
+      color: var(--text-muted);
+      text-decoration: none;
+      overflow-wrap: anywhere;
+      transition: color 140ms ease;
+    }
+
+    .service-url:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+
+    .metrics {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .metric {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 1px;
+    }
+
+    .metric-label {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+
+    .metric-val {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .http-pill {
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.73rem;
+      font-weight: 500;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+    }
+
+    .http-pill.ok {
+      color: #a7f3d0;
+      border-color: rgba(16, 185, 129, 0.24);
+    }
+
+    .http-pill.err {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.32);
+      background: rgba(239, 68, 68, 0.1);
+    }
+
+    /* 50-Check Timeline */
+    .timeline-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .timeline {
+      display: grid;
+      grid-template-columns: repeat(50, minmax(0, 1fr));
+      gap: 3px;
+      height: 28px;
+      align-items: stretch;
+    }
+
+    .slot {
+      border-radius: 3px;
+      background: var(--bg-slot-empty);
+      transition: transform 110ms ease, filter 110ms ease;
+      position: relative;
+    }
+
+    .slot.empty {
+      opacity: 0.45;
+    }
+
+    .slot.up {
+      background: var(--up);
+      opacity: 0.88;
+      cursor: pointer;
+    }
+
+    .slot.down {
+      background: var(--down);
+      opacity: 0.95;
+      cursor: pointer;
+    }
+
+    .slot.up:hover,
+    .slot.up:focus-visible,
+    .slot.down:hover,
+    .slot.down:focus-visible {
+      transform: scaleY(1.16);
+      opacity: 1;
+      filter: brightness(1.15);
+      outline: 1px solid rgba(255, 255, 255, 0.65);
+      outline-offset: 1px;
+      z-index: 2;
+    }
+
+    .timeline-caption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    .error-banner {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--down-soft);
+      border: 1px solid var(--down-border);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: #fecaca;
+    }
+
+    /* Floating Tooltip */
+    .tooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 50;
+      min-width: 190px;
+      max-width: 280px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: #0b0e14;
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 14px 28px rgba(0, 0, 0, 0.65);
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      color: var(--text-primary);
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 100ms ease, transform 100ms ease;
+    }
+
+    .tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .tooltip-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 3px;
+      color: var(--text-secondary);
+    }
+
+    .tooltip-status {
+      font-weight: 600;
+    }
+    .tooltip-status.up { color: var(--up); }
+    .tooltip-status.down { color: var(--down); }
+
+    /* Loading & Empty States */
+    .skeleton-box {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+      background: linear-gradient(90deg, var(--bg-surface) 25%, var(--bg-elevated) 50%, var(--bg-surface) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.4s ease infinite;
+      height: 112px;
+    }
+
+    .state-message {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      padding: 28px 24px;
+      text-align: center;
+      color: var(--text-secondary);
+    }
+
+    .state-message strong {
+      display: block;
+      margin-bottom: 6px;
+      font-family: var(--font-display);
+      color: var(--text-primary);
+      font-size: 1.08rem;
+    }
+
+    footer {
+      margin-top: 44px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      color: var(--text-muted);
+    }
+
+    @keyframes pulse-out {
+      0% { transform: scale(0.95); opacity: 0.65; }
+      75%, 100% { transform: scale(2.1); opacity: 0; }
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    @keyframes rise-in {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 640px) {
+      .container {
+        padding: 22px 14px 48px;
+      }
+      .topbar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .updated-meta {
+        text-align: left;
+      }
+      .hero-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .metrics {
+        width: 100%;
+        justify-content: space-between;
+      }
+      .metric {
+        align-items: flex-start;
+      }
+      .timeline {
+        gap: 2px;
+        height: 22px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <span class="eyebrow"><span class="eyebrow-dot" id="header-dot"></span><span id="site-subtitle">Live Service Telemetry</span></span>
+        <h1 id="site-title">System Status</h1>
+      </div>
+      <div class="controls">
+        <div class="updated-meta" id="updated-meta">Loading telemetry…</div>
+        <button type="button" class="btn-refresh" id="refresh-btn" aria-label="Refresh status data">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+          Refresh
+        </button>
+      </div>
+    </header>
+
+    <main id="app" aria-live="polite">
+      <div class="skeleton-box" style="height: 132px; margin-bottom: 24px;"></div>
+      <div class="cards">
+        <div class="skeleton-box"></div>
+        <div class="skeleton-box"></div>
+        <div class="skeleton-box"></div>
+      </div>
+    </main>
+
+    <footer>
+      <span id="footer-cadence">Checks run automatically via GitHub Actions</span>
+      <span id="footer-retention">Retaining last 500 checks per endpoint · Displaying last 50</span>
+    </footer>
+  </div>
+
+  <div class="tooltip" id="tooltip" role="tooltip" aria-hidden="true"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const DEFAULT_SETTINGS = {
+        siteTitle: "System Status",
+        siteSubtitle: "Live Service Telemetry",
+        maxHistory: 500,
+        timelineSlots: 50,
+        autoRefreshSeconds: 60,
+      };
+
+      const appEl = document.getElementById("app");
+      const metaEl = document.getElementById("updated-meta");
+      const headerDotEl = document.getElementById("header-dot");
+      const siteTitleEl = document.getElementById("site-title");
+      const siteSubtitleEl = document.getElementById("site-subtitle");
+      const footerCadenceEl = document.getElementById("footer-cadence");
+      const footerRetentionEl = document.getElementById("footer-retention");
+      const refreshBtn = document.getElementById("refresh-btn");
+      const tooltipEl = document.getElementById("tooltip");
+
+      let lastPayload = null;
+      let activeRefreshSec = DEFAULT_SETTINGS.autoRefreshSeconds;
+      let refreshTimer = null;
+
+      function getSettings(data) {
+        const raw = (data && typeof data.settings === "object" && data.settings) ? data.settings : {};
+        const clampInt = (val, fallback, min, max) => {
+          const n = Number(val);
+          if (!Number.isFinite(n)) return fallback;
+          return Math.max(min, Math.min(max, Math.round(n)));
+        };
+        return {
+          siteTitle: (typeof raw.siteTitle === "string" && raw.siteTitle.trim()) ? raw.siteTitle.trim() : DEFAULT_SETTINGS.siteTitle,
+          siteSubtitle: (typeof raw.siteSubtitle === "string" && raw.siteSubtitle.trim()) ? raw.siteSubtitle.trim() : DEFAULT_SETTINGS.siteSubtitle,
+          maxHistory: clampInt(raw.maxHistory, DEFAULT_SETTINGS.maxHistory, 1, 10000),
+          timelineSlots: clampInt(raw.timelineSlots, DEFAULT_SETTINGS.timelineSlots, 5, 200),
+          autoRefreshSeconds: clampInt(raw.autoRefreshSeconds, DEFAULT_SETTINGS.autoRefreshSeconds, 10, 3600),
+        };
+      }
+
+      function getSchedule(data) {
+        const raw = (data && typeof data.schedule === "object" && data.schedule) ? data.schedule : {};
+        return {
+          cadenceShort: (typeof raw.cadenceShort === "string" && raw.cadenceShort.trim()) ? raw.cadenceShort.trim() : "Scheduled",
+          cadenceLong: (typeof raw.cadenceLong === "string" && raw.cadenceLong.trim()) ? raw.cadenceLong.trim() : "on a schedule",
+        };
+      }
+
+      function applySettingsChrome(settings, schedule) {
+        siteTitleEl.textContent = settings.siteTitle;
+        siteSubtitleEl.textContent = settings.siteSubtitle;
+        document.title = settings.siteTitle + " — " + settings.siteSubtitle;
+        footerCadenceEl.textContent = "Checks run " + schedule.cadenceLong + " via GitHub Actions";
+        footerRetentionEl.textContent =
+          "Retaining last " + settings.maxHistory + " checks per endpoint · Displaying last " + settings.timelineSlots;
+
+        if (settings.autoRefreshSeconds !== activeRefreshSec || refreshTimer === null) {
+          activeRefreshSec = settings.autoRefreshSeconds;
+          if (refreshTimer !== null) clearInterval(refreshTimer);
+          refreshTimer = setInterval(fetchStatus, activeRefreshSec * 1000);
+        }
+      }
+
+      function escapeHtml(value) {
+        return String(value == null ? "" : value)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function safeHttpUrl(rawUrl) {
+        try {
+          const parsed = new URL(String(rawUrl || ""));
+          if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+            return parsed.href;
+          }
+        } catch (_err) {
+          return null;
+        }
+        return null;
+      }
+
+      function formatRelative(isoString) {
+        if (!isoString) return "never";
+        const ts = Date.parse(isoString);
+        if (Number.isNaN(ts)) return isoString;
+        const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+        if (diffSec < 60) return diffSec + "s ago";
+        const diffMin = Math.round(diffSec / 60);
+        if (diffMin < 60) return diffMin + "m ago";
+        const diffHr = Math.round(diffMin / 60);
+        if (diffHr < 48) return diffHr + "h ago";
+        return Math.round(diffHr / 24) + "d ago";
+      }
+
+      function formatLocalTime(isoString) {
+        if (!isoString) return "—";
+        const date = new Date(isoString);
+        if (Number.isNaN(date.getTime())) return isoString;
+        return date.toLocaleString(undefined, {
+          month: "short",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      }
+
+      function formatUptime(value) {
+        const num = Number(value);
+        if (!Number.isFinite(num)) return "—";
+        return num.toFixed(2).replace(/\.00$/, "") + "%";
+      }
+
+      function groupEndpoints(endpoints) {
+        const map = new Map();
+        for (const ep of endpoints) {
+          const section = (ep && ep.section) ? String(ep.section) : "Services";
+          if (!map.has(section)) map.set(section, []);
+          map.get(section).push(ep);
+        }
+        return Array.from(map.entries());
+      }
+
+      function renderHero(data, endpoints, schedule) {
+        const total = endpoints.length;
+        const upCount = endpoints.filter((e) => e.status === "up").length;
+        const overall = data.overallStatus || (upCount === total ? "operational" : upCount === 0 ? "outage" : "degraded");
+
+        let headline = "All Systems Operational";
+        let subtitle = "Every monitored endpoint across all stacks responded normally.";
+        if (overall === "degraded") {
+          const downCount = total - upCount;
+          headline = "Partial System Degradation";
+          subtitle = downCount + " of " + total + " monitored services failed the latest check.";
+        } else if (overall === "outage") {
+          headline = "Major Service Outage";
+          subtitle = "All monitored services failed the latest health check.";
+        }
+
+        const avgUptime = total
+          ? endpoints.reduce((acc, e) => acc + (Number(e.uptimePercent) || 0), 0) / total
+          : 0;
+        const validLatencies = endpoints.map((e) => Number(e.responseMs)).filter((v) => Number.isFinite(v) && v > 0);
+        const avgLatency = validLatencies.length
+          ? Math.round(validLatencies.reduce((a, b) => a + b, 0) / validLatencies.length)
+          : 0;
+
+        const dotColor = overall === "operational" ? "var(--up)" : overall === "outage" ? "var(--down)" : "var(--degraded)";
+        headerDotEl.style.background = dotColor;
+        headerDotEl.style.boxShadow = "0 0 10px " + dotColor;
+
+        return (
+          '<section class="hero state-' + escapeHtml(overall) + '">' +
+            '<div class="hero-top">' +
+              '<div class="hero-status">' +
+                '<span class="pulse-ring" aria-hidden="true"></span>' +
+                '<div>' +
+                  '<h2 class="hero-title">' + escapeHtml(headline) + '</h2>' +
+                  '<p class="hero-sub">' + escapeHtml(subtitle) + '</p>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="hero-stats">' +
+              '<div class="stat-box">' +
+                '<span class="stat-label">Operational</span>' +
+                '<span class="stat-value">' + upCount + ' / ' + total + '</span>' +
+              '</div>' +
+              '<div class="stat-box">' +
+                '<span class="stat-label">Overall Uptime</span>' +
+                '<span class="stat-value">' + formatUptime(avgUptime) + '</span>' +
+              '</div>' +
+              '<div class="stat-box">' +
+                '<span class="stat-label">Avg Latency</span>' +
+                '<span class="stat-value">' + avgLatency + ' ms</span>' +
+              '</div>' +
+              '<div class="stat-box">' +
+                '<span class="stat-label">Check Cadence</span>' +
+                '<span class="stat-value">' + escapeHtml(schedule.cadenceShort) + '</span>' +
+              '</div>' +
+            '</div>' +
+          '</section>'
+        );
+      }
+
+      function renderTimeline(ep, slots) {
+        const rawHistory = Array.isArray(ep.history) ? ep.history : [];
+        const recent = rawHistory.slice(-slots);
+        const missing = Math.max(0, slots - recent.length);
+
+        let slotsHtml = "";
+        for (let i = 0; i < missing; i += 1) {
+          slotsHtml += '<div class="slot empty" aria-hidden="true"></div>';
+        }
+        recent.forEach((entry) => {
+          const isUp = entry && entry.s === "up";
+          const statusClass = isUp ? "up" : "down";
+          const t = escapeHtml(entry && entry.t ? entry.t : "");
+          const s = escapeHtml(isUp ? "UP" : "DOWN");
+          const c = escapeHtml(entry && entry.c != null ? entry.c : 0);
+          const ms = escapeHtml(entry && entry.ms != null ? entry.ms : 0);
+          const err = escapeHtml(entry && entry.e ? entry.e : "");
+          const label = s + " at " + formatLocalTime(entry && entry.t) + " (" + ms + "ms)";
+          slotsHtml +=
+            '<div class="slot ' + statusClass + '" tabindex="0" role="img" ' +
+            'aria-label="' + escapeHtml(label) + '" ' +
+            'data-t="' + t + '" data-s="' + s + '" data-c="' + c + '" data-ms="' + ms + '" data-e="' + err + '"></div>';
+        });
+
+        const oldestLabel = recent.length > 0 ? formatLocalTime(recent[0].t) : slots + " checks ago";
+        const recordedNote = rawHistory.length + " recorded check" + (rawHistory.length === 1 ? "" : "s");
+
+        return (
+          '<div class="timeline-wrap">' +
+            '<div class="timeline" style="grid-template-columns: repeat(' + slots + ', minmax(0, 1fr))">' + slotsHtml + '</div>' +
+            '<div class="timeline-caption">' +
+              '<span>' + escapeHtml(oldestLabel) + '</span>' +
+              '<span>' + escapeHtml(recordedNote) + '</span>' +
+              '<span>Latest</span>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+
+      function renderCard(ep, settings) {
+        const isUp = ep.status === "up";
+        const safeUrl = safeHttpUrl(ep.url);
+        const codeNum = Number(ep.httpCode) || 0;
+        const codeLabel = codeNum > 0 ? "HTTP " + codeNum : "CONN ERR";
+        const latency = Number.isFinite(Number(ep.responseMs)) ? Number(ep.responseMs) + " ms" : "—";
+
+        const urlHtml = safeUrl
+          ? '<a class="service-url" href="' + escapeHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(ep.url) + '</a>'
+          : '<span class="service-url">' + escapeHtml(ep.url || "") + '</span>';
+
+        const errorHtml = (!isUp && ep.error)
+          ? '<div class="error-banner">' + escapeHtml(ep.error) + '</div>'
+          : "";
+
+        return (
+          '<article class="card' + (isUp ? "" : " is-down") + '">' +
+            '<div class="card-top">' +
+              '<div class="service-info">' +
+                '<div class="service-name-row">' +
+                  '<h4 class="service-name">' + escapeHtml(ep.name) + '</h4>' +
+                  '<span class="status-badge ' + (isUp ? "up" : "down") + '">' +
+                    '<span class="status-dot" aria-hidden="true"></span>' +
+                    (isUp ? "Operational" : "Down") +
+                  '</span>' +
+                '</div>' +
+                urlHtml +
+              '</div>' +
+              '<div class="metrics">' +
+                '<span class="http-pill ' + (isUp ? "ok" : "err") + '">' + escapeHtml(codeLabel) + '</span>' +
+                '<div class="metric">' +
+                  '<span class="metric-label">Response</span>' +
+                  '<span class="metric-val">' + escapeHtml(latency) + '</span>' +
+                '</div>' +
+                '<div class="metric">' +
+                  '<span class="metric-label">Uptime</span>' +
+                  '<span class="metric-val">' + escapeHtml(formatUptime(ep.uptimePercent)) + '</span>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            renderTimeline(ep, settings.timelineSlots) +
+            errorHtml +
+          '</article>'
+        );
+      }
+
+      function renderDashboard(data) {
+        const settings = getSettings(data);
+        const schedule = getSchedule(data);
+        applySettingsChrome(settings, schedule);
+
+        const endpoints = Array.isArray(data.endpoints) ? data.endpoints : [];
+        if (!endpoints.length) {
+          appEl.innerHTML =
+            '<div class="state-message">' +
+              '<strong>No endpoints configured yet</strong>' +
+              'Add endpoints to <code>.github/status-config.json</code> and run the workflow.' +
+            '</div>';
+          return;
+        }
+
+        const groups = groupEndpoints(endpoints);
+        let sectionsHtml = '<div class="sections">';
+
+        groups.forEach(([sectionName, items], idx) => {
+          const upInSection = items.filter((i) => i.status === "up").length;
+          const totalInSection = items.length;
+          const pillClass = upInSection === totalInSection ? "up" : upInSection === 0 ? "down" : "warn";
+          const avgSectionMs = Math.round(
+            items.reduce((acc, i) => acc + (Number(i.responseMs) || 0), 0) / Math.max(1, totalInSection)
+          );
+
+          sectionsHtml +=
+            '<section class="section-block" style="animation-delay:' + (idx * 70) + 'ms">' +
+              '<div class="section-header">' +
+                '<div class="section-title-wrap">' +
+                  '<h3 class="section-title">' + escapeHtml(sectionName) + '</h3>' +
+                  '<span class="section-pill ' + pillClass + '">' + upInSection + ' / ' + totalInSection + ' UP</span>' +
+                '</div>' +
+                '<span class="section-latency">avg ' + avgSectionMs + ' ms</span>' +
+              '</div>' +
+              '<div class="cards">' +
+                items.map((ep) => renderCard(ep, settings)).join("") +
+              '</div>' +
+            '</section>';
+        });
+
+        sectionsHtml += '</div>';
+        appEl.innerHTML = renderHero(data, endpoints, schedule) + sectionsHtml;
+      }
+
+      function updateTimestampMeta(data) {
+        if (!data || !data.generatedAt) {
+          metaEl.textContent = "Awaiting first check";
+          return;
+        }
+        metaEl.textContent = "Updated " + formatRelative(data.generatedAt) + " · " + formatLocalTime(data.generatedAt);
+      }
+
+      function showTooltip(slot) {
+        const status = slot.dataset.s || "";
+        const time = formatLocalTime(slot.dataset.t || "");
+        const code = Number(slot.dataset.c || 0);
+        const ms = slot.dataset.ms || "0";
+        const err = slot.dataset.e || "";
+        const isUp = status === "UP";
+
+        let html =
+          '<div class="tooltip-status ' + (isUp ? "up" : "down") + '">' + escapeHtml(status) + '</div>' +
+          '<div class="tooltip-row"><span>Time</span><span>' + escapeHtml(time) + '</span></div>' +
+          '<div class="tooltip-row"><span>HTTP</span><span>' + (code > 0 ? code : "ERR") + '</span></div>' +
+          '<div class="tooltip-row"><span>Latency</span><span>' + escapeHtml(ms) + ' ms</span></div>';
+        if (err) {
+          html += '<div class="tooltip-row"><span>Error</span><span>' + escapeHtml(err) + '</span></div>';
+        }
+        tooltipEl.innerHTML = html;
+        tooltipEl.classList.add("visible");
+        tooltipEl.setAttribute("aria-hidden", "false");
+
+        const rect = slot.getBoundingClientRect();
+        const tipRect = tooltipEl.getBoundingClientRect();
+        let left = rect.left + rect.width / 2 - tipRect.width / 2;
+        left = Math.max(10, Math.min(left, window.innerWidth - tipRect.width - 10));
+        let top = rect.top - tipRect.height - 10;
+        if (top < 10) {
+          top = rect.bottom + 10;
+        }
+        tooltipEl.style.left = Math.round(left) + "px";
+        tooltipEl.style.top = Math.round(top) + "px";
+      }
+
+      function hideTooltip() {
+        tooltipEl.classList.remove("visible");
+        tooltipEl.setAttribute("aria-hidden", "true");
+      }
+
+      appEl.addEventListener("mouseover", function (e) {
+        const slot = e.target.closest(".slot[data-t]");
+        if (slot) showTooltip(slot);
+      });
+      appEl.addEventListener("mouseout", function (e) {
+        const slot = e.target.closest(".slot[data-t]");
+        if (slot) hideTooltip();
+      });
+      appEl.addEventListener("focusin", function (e) {
+        const slot = e.target.closest(".slot[data-t]");
+        if (slot) showTooltip(slot);
+      });
+      appEl.addEventListener("focusout", function (e) {
+        const slot = e.target.closest(".slot[data-t]");
+        if (slot) hideTooltip();
+      });
+
+      async function fetchStatus() {
+        refreshBtn.disabled = true;
+        refreshBtn.classList.add("spinning");
+        try {
+          const resp = await fetch("./status.json?t=" + Date.now(), { cache: "no-store" });
+          if (!resp.ok) {
+            throw new Error("HTTP " + resp.status);
+          }
+          const data = await resp.json();
+          lastPayload = data;
+          renderDashboard(data);
+          updateTimestampMeta(data);
+        } catch (err) {
+          if (!lastPayload) {
+            appEl.innerHTML =
+              '<div class="state-message">' +
+                '<strong>Status telemetry unavailable</strong>' +
+                'Could not load <code>./status.json</code> (' + escapeHtml(err.message) + '). ' +
+                'Trigger the <em>Status Check</em> GitHub Action to initialize it.' +
+              '</div>';
+            metaEl.textContent = "Status unavailable";
+          }
+        } finally {
+          refreshBtn.disabled = false;
+          refreshBtn.classList.remove("spinning");
+        }
+      }
+
+      refreshBtn.addEventListener("click", fetchStatus);
+      refreshTimer = setInterval(fetchStatus, activeRefreshSec * 1000);
+      fetchStatus();
+      setInterval(function () {
+        if (lastPayload) updateTimestampMeta(lastPayload);
+      }, 15000);
+    })();
+  </script>
+</body>
+</html>
