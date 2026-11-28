@@ -40,7 +40,7 @@ You do not need to create `gh-pages` manually — the workflow creates the orpha
 
 ## 5. Configure Alerting Secrets & Variables (Optional)
 
-Alerts are sent **only on state transitions** (`UP -> DOWN` or `DOWN -> UP`), never on steady states or the initial baseline run. Unset channels are skipped gracefully.
+Alerts are sent **only on state transitions** (`UP -> DOWN` or `DOWN -> UP`), never on steady states or the initial baseline run. Unset channels are skipped gracefully. Each run also validates configured channels without sending test alerts and displays verified active methods (`SMTP`, `Webhook`, or `Off`) in the status page header — zero credentials, hostnames, webhook URLs, or email addresses are ever written to `status.json`.
 
 ### Repository Secrets (**Settings -> Secrets and variables -> Actions -> Secrets**)
 

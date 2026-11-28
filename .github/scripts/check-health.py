@@ -7,17 +7,20 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from email.message import EmailMessage
+from email.utils import parseaddr
 import html
 import json
 import os
 import re
 import smtplib
+import socket
 import ssl
 import string
 import sys
 import time
 from typing import Any
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -385,41 +388,207 @@ def render_alert_email(
     return subject, text_body, html_body
 
 
+def is_valid_email(value: str, allow_localhost: bool = False) -> bool:
+    """Return True if value parses as a syntactically valid email address."""
+    _, addr = parseaddr(value.strip())
+    if not addr or any(ch.isspace() for ch in addr) or addr.count("@") != 1:
+        return False
+    local, domain = addr.split("@", 1)
+    if not local or not domain:
+        return False
+    if allow_localhost and domain.lower() == "localhost":
+        return True
+    return "." in domain and not domain.startswith(".") and not domain.endswith(".")
+
+
+def load_smtp_config() -> tuple[dict[str, Any] | None, bool, str | None]:
+    """Load and validate SMTP settings from env without logging secrets."""
+    smtp_host = os.environ.get("SMTP_HOST", "").strip()
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
+    email_to_raw = os.environ.get("ALERT_EMAIL_TO", "").strip()
+
+    configured = any([smtp_host, smtp_user, smtp_pass, email_to_raw])
+    if not configured:
+        return None, False, None
+
+    if not smtp_host:
+        return None, True, "SMTP_HOST unset"
+
+    recipients = [addr.strip() for addr in email_to_raw.split(",") if addr.strip()]
+    if not recipients or not all(is_valid_email(addr) for addr in recipients):
+        return None, True, "ALERT_EMAIL_TO missing or invalid"
+
+    port_raw = os.environ.get("SMTP_PORT", "").strip()
+    if port_raw:
+        try:
+            smtp_port = int(port_raw)
+        except ValueError:
+            return None, True, "SMTP_PORT invalid"
+        if not (1 <= smtp_port <= 65535):
+            return None, True, "SMTP_PORT invalid"
+    else:
+        smtp_port = 587
+
+    if bool(smtp_user) != bool(smtp_pass):
+        return None, True, "incomplete SMTP_USER/SMTP_PASS"
+
+    email_from = os.environ.get("ALERT_EMAIL_FROM", "").strip() or smtp_user or "status-page@localhost"
+    if not is_valid_email(email_from, allow_localhost=True):
+        return None, True, "ALERT_EMAIL_FROM invalid"
+
+    return (
+        {
+            "host": smtp_host,
+            "port": smtp_port,
+            "user": smtp_user,
+            "password": smtp_pass,
+            "recipients": recipients,
+            "email_from": email_from,
+        },
+        True,
+        None,
+    )
+
+
+def open_smtp_connection(cfg: dict[str, Any], timeout: float = 15.0) -> smtplib.SMTP:
+    """Open an authenticated TLS SMTP connection using validated settings."""
+    context = ssl.create_default_context()
+    if cfg["port"] == 465:
+        server: smtplib.SMTP = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=timeout, context=context)
+    else:
+        server = smtplib.SMTP(cfg["host"], cfg["port"], timeout=timeout)
+
+    try:
+        server.ehlo()
+        if cfg["port"] != 465:
+            server.starttls(context=context)
+            server.ehlo()
+        if cfg["user"] and cfg["password"]:
+            server.login(cfg["user"], cfg["password"])
+    except Exception:
+        try:
+            server.close()
+        except Exception:
+            pass
+        raise
+    return server
+
+
+def validate_smtp_channel(timeout: float = 10.0) -> dict[str, Any]:
+    """Verify SMTP configuration and credentials via a read-only NOOP handshake."""
+    cfg, configured, reason = load_smtp_config()
+    if not configured:
+        return {"label": "SMTP", "configured": False, "valid": False}
+    if cfg is None:
+        print(f"[warn] SMTP configuration invalid ({reason}).", file=sys.stderr)
+        return {"label": "SMTP", "configured": True, "valid": False}
+
+    try:
+        with open_smtp_connection(cfg, timeout=timeout) as server:
+            code, _ = server.noop()
+            if not (200 <= int(code) < 300):
+                raise smtplib.SMTPException(f"Unexpected NOOP response {code}")
+        print("[info] SMTP notification channel verified.")
+        return {"label": "SMTP", "configured": True, "valid": True}
+    except smtplib.SMTPAuthenticationError:
+        print("[warn] SMTP validation failed: authentication error.", file=sys.stderr)
+    except (smtplib.SMTPException, ssl.SSLError, OSError, TimeoutError) as exc:
+        print(f"[warn] SMTP validation failed ({type(exc).__name__}).", file=sys.stderr)
+    return {"label": "SMTP", "configured": True, "valid": False}
+
+
+def validate_webhook_channel(
+    user_agent: str = "status-page-healthcheck/1.0",
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Verify ALERT_WEBHOOK_URL without sending a webhook alert payload."""
+    webhook_url = os.environ.get("ALERT_WEBHOOK_URL", "").strip()
+    if not webhook_url:
+        return {"label": "Webhook", "configured": False, "valid": False}
+
+    try:
+        parsed = urllib.parse.urlparse(webhook_url)
+        port = parsed.port
+    except ValueError:
+        print("[warn] Webhook configuration invalid (malformed URL).", file=sys.stderr)
+        return {"label": "Webhook", "configured": True, "valid": False}
+
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        print("[warn] Webhook configuration invalid (malformed URL).", file=sys.stderr)
+        return {"label": "Webhook", "configured": True, "valid": False}
+
+    host = parsed.hostname.lower()
+    if host in ("discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com") and re.match(
+        r"^/api(?:/v\d+)?/webhooks/\d+/[^/\s]+/?$", parsed.path
+    ):
+        req = urllib.request.Request(
+            webhook_url,
+            method="GET",
+            headers={
+                "User-Agent": user_agent,
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if int(resp.status) == 200:
+                    print("[info] Webhook notification channel verified.")
+                    return {"label": "Webhook", "configured": True, "valid": True}
+                print(f"[warn] Webhook validation failed (HTTP {resp.status}).", file=sys.stderr)
+        except urllib.error.HTTPError as exc:
+            print(f"[warn] Webhook validation failed (HTTP {exc.code}).", file=sys.stderr)
+        except (urllib.error.URLError, OSError, TimeoutError) as exc:
+            print(f"[warn] Webhook validation failed ({type(exc).__name__}).", file=sys.stderr)
+        return {"label": "Webhook", "configured": True, "valid": False}
+
+    if host == "hooks.slack.com" and not re.match(r"^/services/[^/\s]+/[^/\s]+/[^/\s]+/?$", parsed.path):
+        print("[warn] Webhook configuration invalid (Slack webhook path).", file=sys.stderr)
+        return {"label": "Webhook", "configured": True, "valid": False}
+
+    target_port = port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((parsed.hostname, target_port), timeout=timeout) as sock:
+            if parsed.scheme == "https":
+                context = ssl.create_default_context()
+                with context.wrap_socket(sock, server_hostname=parsed.hostname):
+                    pass
+        print("[info] Webhook notification channel verified.")
+        return {"label": "Webhook", "configured": True, "valid": True}
+    except (ssl.SSLError, OSError, TimeoutError) as exc:
+        print(f"[warn] Webhook validation failed ({type(exc).__name__}).", file=sys.stderr)
+        return {"label": "Webhook", "configured": True, "valid": False}
+
+
+def validate_notification_channels(user_agent: str = "status-page-healthcheck/1.0") -> dict[str, Any]:
+    """Validate all supported alerting channels and return public-safe status metadata."""
+    channels = {
+        "smtp": validate_smtp_channel(),
+        "webhook": validate_webhook_channel(user_agent=user_agent),
+    }
+    active = [name for name, info in channels.items() if info["valid"]]
+    return {
+        "active": active,
+        "channels": channels,
+    }
+
+
 def send_smtp_alerts(
     transitions: list[dict[str, Any]],
     settings: dict[str, Any] | None = None,
     template_dir: str = ".github/templates",
 ) -> None:
     """Send state-change emails via SMTP if SMTP_HOST and ALERT_EMAIL_TO are set."""
-    smtp_host = os.environ.get("SMTP_HOST", "").strip()
-    email_to_raw = os.environ.get("ALERT_EMAIL_TO", "").strip()
-    if not smtp_host or not email_to_raw:
+    cfg, configured, reason = load_smtp_config()
+    if not configured:
         print("[info] SMTP alerting skipped (SMTP_HOST or ALERT_EMAIL_TO unset).")
         return
-
-    port_raw = os.environ.get("SMTP_PORT", "").strip()
-    smtp_port = int(port_raw) if port_raw else 587
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
-    email_from = os.environ.get("ALERT_EMAIL_FROM", "").strip() or smtp_user or "status-page@localhost"
-    recipients = [addr.strip() for addr in email_to_raw.split(",") if addr.strip()]
-    if not recipients:
-        print("[info] SMTP alerting skipped (no valid ALERT_EMAIL_TO addresses).")
+    if cfg is None:
+        print(f"[info] SMTP alerting skipped ({reason}).")
         return
 
-    context = ssl.create_default_context()
     try:
-        if smtp_port == 465:
-            server: smtplib.SMTP = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15, context=context)
-        else:
-            server = smtplib.SMTP(smtp_host, smtp_port, timeout=15)
-            server.ehlo()
-            server.starttls(context=context)
-            server.ehlo()
-
-        with server:
-            if smtp_user and smtp_pass:
-                server.login(smtp_user, smtp_pass)
+        with open_smtp_connection(cfg, timeout=15.0) as server:
             for tr in transitions:
                 tag = "DOWN" if tr["status"] == "down" else "RECOVERED"
                 subject, text_body, html_body = render_alert_email(
@@ -429,8 +598,8 @@ def send_smtp_alerts(
                 )
                 msg = EmailMessage()
                 msg["Subject"] = subject
-                msg["From"] = email_from
-                msg["To"] = ", ".join(recipients)
+                msg["From"] = cfg["email_from"]
+                msg["To"] = ", ".join(cfg["recipients"])
                 msg.set_content(text_body)
                 if html_body is not None:
                     msg.add_alternative(html_body, subtype="html")
@@ -580,11 +749,14 @@ def run_checks(
     else:
         overall = "degraded"
 
+    notifications = validate_notification_channels(user_agent=user_agent)
+
     payload = {
         "schemaVersion": 1,
         "generatedAt": utc_now_iso(),
         "overallStatus": overall,
         "schedule": schedule,
+        "notifications": notifications,
         "settings": {
             "siteTitle": settings["siteTitle"],
             "siteSubtitle": settings["siteSubtitle"],
@@ -596,6 +768,8 @@ def run_checks(
     }
     write_json_atomic(status_path, payload)
 
+    active_labels = [notifications["channels"][k]["label"] for k in notifications["active"]]
+    print(f"Active notifications: {', '.join(active_labels) if active_labels else 'none'}")
     print(f"Health check summary ({overall}): {up_total}/{len(updated_endpoints)} operational")
     for item in updated_endpoints:
         marker = " [CHANGED]" if any(t["name"] == item["name"] and t["section"] == item["section"] for t in transitions) else ""
