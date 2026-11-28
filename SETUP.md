@@ -40,7 +40,7 @@ You do not need to create `gh-pages` manually — the workflow creates the orpha
 
 ## 5. Configure Alerting Secrets & Variables (Optional)
 
-Alerts are sent **only on state transitions** (`UP -> DOWN` or `DOWN -> UP`), never on steady states or the initial baseline run. Unset channels are skipped gracefully. Each run also validates configured channels without sending test alerts and displays verified active methods (`SMTP`, `Webhook`, or `Off`) in the status page header — zero credentials, hostnames, webhook URLs, or email addresses are ever written to `status.json`.
+Alerts are sent **only on state transitions** (`UP -> DOWN` or `DOWN -> UP`), never on steady states or the initial baseline run. Unset channels are skipped gracefully, and **all configured channels are always notified together** on every transition (for example, if both SMTP and Telegram are configured, both fire). Each run also validates configured channels without sending test alerts and displays verified active methods (`SMTP`, `Telegram`, `Webhook`, or `Off`) in the status page header — zero credentials, tokens, chat IDs, hostnames, webhook URLs, or email addresses are ever written to `status.json`.
 
 ### Repository Secrets (**Settings -> Secrets and variables -> Actions -> Secrets**)
 
@@ -51,6 +51,7 @@ Alerts are sent **only on state transitions** (`UP -> DOWN` or `DOWN -> UP`), ne
 | `SMTP_PORT` | Email alerts | `587` (STARTTLS, default if unset) or `465` (SMTPS / SSL) |
 | `SMTP_USER` | Email alerts | SMTP username (optional if relay allows unauthenticated local send) |
 | `SMTP_PASS` | Email alerts | SMTP password / app password |
+| `STATUS_BOT_TELEGRAM_TOKEN` | Telegram alerts | Bot token from `@BotFather` (e.g. `123456789:AA...`) |
 
 ### Repository Variables (**Settings -> Secrets and variables -> Actions -> Variables**)
 
@@ -58,6 +59,17 @@ Alerts are sent **only on state transitions** (`UP -> DOWN` or `DOWN -> UP`), ne
 | --- | --- | --- |
 | `ALERT_EMAIL_TO` | Email alerts | Recipient email(s), comma-separated for multiple (also falls back to a Secret if preferred) |
 | `ALERT_EMAIL_FROM` | Email alerts | Optional `From` address (defaults to `SMTP_USER` or `status-page@localhost`; also falls back to a Secret) |
+| `TELEGRAM_CHAT_ID` | Telegram alerts | Target Telegram `chat.id` (e.g. `346965883` for private DM or `-100...` for group/channel; comma-separated for multiple; also supports `STATUS_BOT_TELEGRAM_CHAT_ID` or storing as a Secret) |
+
+### Setting up Telegram Bot Alerts
+
+1. **Create a bot:** Message [`@BotFather`](https://t.me/BotFather) on Telegram, run `/newbot`, and copy the bot token.
+2. **Start a chat with your bot:** Open your new bot in Telegram and send `/start` (or add the bot to a group/channel where it has permission to post).
+3. **Get your `chat.id`:** Open `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` in your browser (or via `curl`) and read `message.chat.id` from the JSON response.
+4. **Add GitHub Actions credentials:** In your repository **Settings -> Secrets and variables -> Actions**:
+   - Create a **Secret** named `STATUS_BOT_TELEGRAM_TOKEN` containing your bot token.
+   - Create a **Variable** (or Secret) named `TELEGRAM_CHAT_ID` containing the `chat.id` (for example `346965883`, or multiple IDs separated by commas).
+5. **Verify:** Run **Actions -> Status Check -> Run workflow**. On completion, `Telegram` will appear as an active pill in your status page header (alongside `SMTP` and/or `Webhook` if also configured).
 
 To customize the SMTP email layout or wording, edit [`.github/templates/alert-email.html`](.github/templates/alert-email.html) and [`.github/templates/alert-email.txt`](.github/templates/alert-email.txt).
 

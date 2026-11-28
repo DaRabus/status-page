@@ -59,6 +59,8 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           ALERT_EMAIL_TO: ${{ vars.ALERT_EMAIL_TO || secrets.ALERT_EMAIL_TO }}
           ALERT_EMAIL_FROM: ${{ vars.ALERT_EMAIL_FROM || secrets.ALERT_EMAIL_FROM }}
+          STATUS_BOT_TELEGRAM_TOKEN: ${{ secrets.STATUS_BOT_TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID || secrets.TELEGRAM_CHAT_ID || vars.STATUS_BOT_TELEGRAM_CHAT_ID || secrets.STATUS_BOT_TELEGRAM_CHAT_ID }}
         run: |
           set -euo pipefail
           cp .github/templates/index.html /tmp/gh-pages/index.html

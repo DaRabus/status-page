@@ -560,10 +560,113 @@ def validate_webhook_channel(
         return {"label": "Webhook", "configured": True, "valid": False}
 
 
+def is_valid_telegram_chat_id(value: str) -> bool:
+    """Return True if value is a valid Telegram numeric chat ID or @username."""
+    return (
+        re.fullmatch(r"-?[1-9]\d*", value) is not None
+        or re.fullmatch(r"@[A-Za-z][A-Za-z0-9_]{3,}", value) is not None
+    )
+
+
+def load_telegram_config() -> tuple[dict[str, Any] | None, bool, str | None]:
+    """Load and validate Telegram bot token and chat IDs from env without logging secrets."""
+    token = os.environ.get("STATUS_BOT_TELEGRAM_TOKEN", "").strip()
+    chat_id_raw = (
+        os.environ.get("TELEGRAM_CHAT_ID", "")
+        or os.environ.get("STATUS_BOT_TELEGRAM_CHAT_ID", "")
+    ).strip()
+
+    configured = bool(token or chat_id_raw)
+    if not configured:
+        return None, False, None
+
+    if not token:
+        return None, True, "STATUS_BOT_TELEGRAM_TOKEN unset"
+
+    if not re.fullmatch(r"\d+:[A-Za-z0-9_-]{20,}", token):
+        return None, True, "STATUS_BOT_TELEGRAM_TOKEN format invalid"
+
+    chat_ids = [cid.strip() for cid in chat_id_raw.split(",") if cid.strip()]
+    if not chat_ids or not all(is_valid_telegram_chat_id(cid) for cid in chat_ids):
+        return None, True, "TELEGRAM_CHAT_ID missing or invalid"
+
+    return {"token": token, "chat_ids": chat_ids}, True, None
+
+
+def telegram_api_call(
+    token: str,
+    method: str,
+    payload: dict[str, Any] | None = None,
+    user_agent: str = "status-page-healthcheck/1.0",
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Call a Telegram Bot API method and return the decoded JSON payload."""
+    url = f"https://api.telegram.org/bot{token}/{method}"
+    if payload is None:
+        req = urllib.request.Request(
+            url,
+            method="GET",
+            headers={
+                "User-Agent": user_agent,
+                "Accept": "application/json",
+            },
+        )
+    else:
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=data,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": user_agent,
+                "Accept": "application/json",
+            },
+        )
+
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        parsed = json.loads(resp.read().decode("utf-8"))
+    if not isinstance(parsed, dict) or parsed.get("ok") is not True:
+        raise RuntimeError(f"Telegram API {method} returned error")
+    return parsed
+
+
+def validate_telegram_channel(
+    user_agent: str = "status-page-healthcheck/1.0",
+    timeout: float = 10.0,
+) -> dict[str, Any]:
+    """Verify Telegram bot token and chat IDs via read-only getMe/getChat calls."""
+    cfg, configured, reason = load_telegram_config()
+    if not configured:
+        return {"label": "Telegram", "configured": False, "valid": False}
+    if cfg is None:
+        print(f"[warn] Telegram configuration invalid ({reason}).", file=sys.stderr)
+        return {"label": "Telegram", "configured": True, "valid": False}
+
+    try:
+        telegram_api_call(cfg["token"], "getMe", payload=None, user_agent=user_agent, timeout=timeout)
+        for chat_id in cfg["chat_ids"]:
+            telegram_api_call(
+                cfg["token"],
+                "getChat",
+                payload={"chat_id": chat_id},
+                user_agent=user_agent,
+                timeout=timeout,
+            )
+        print("[info] Telegram notification channel verified.")
+        return {"label": "Telegram", "configured": True, "valid": True}
+    except urllib.error.HTTPError as exc:
+        print(f"[warn] Telegram validation failed (HTTP {exc.code}).", file=sys.stderr)
+    except (urllib.error.URLError, json.JSONDecodeError, RuntimeError, OSError, TimeoutError) as exc:
+        print(f"[warn] Telegram validation failed ({type(exc).__name__}).", file=sys.stderr)
+    return {"label": "Telegram", "configured": True, "valid": False}
+
+
 def validate_notification_channels(user_agent: str = "status-page-healthcheck/1.0") -> dict[str, Any]:
     """Validate all supported alerting channels and return public-safe status metadata."""
     channels = {
         "smtp": validate_smtp_channel(),
+        "telegram": validate_telegram_channel(user_agent=user_agent),
         "webhook": validate_webhook_channel(user_agent=user_agent),
     }
     active = [name for name, info in channels.items() if info["valid"]]
@@ -571,6 +674,70 @@ def validate_notification_channels(user_agent: str = "status-page-healthcheck/1.
         "active": active,
         "channels": channels,
     }
+
+
+def build_telegram_html(transition: dict[str, Any], settings: dict[str, Any] | None = None) -> str:
+    """Format an HTML-escaped state-change alert message for Telegram."""
+    cfg = settings or DEFAULT_SETTINGS
+    is_down = transition["status"] == "down"
+    icon = "\U0001f534" if is_down else "\U0001f7e2"
+    tag = "DOWN" if is_down else "RECOVERED"
+    http_code_str = str(transition["httpCode"]) if transition["httpCode"] else "Connection Error"
+    error_val = str(transition.get("error") or "").strip()
+    status_page_url = str(cfg.get("statusPageUrl") or "").strip()
+
+    lines = [
+        f"{icon} <b>[{tag}] {html.escape(str(transition['section']), quote=True)} — {html.escape(str(transition['name']), quote=True)}</b>",
+        f"<b>Status:</b> {html.escape(str(transition['previousStatus']).upper(), quote=True)} \u2192 {html.escape(str(transition['status']).upper(), quote=True)}",
+        f"<b>HTTP:</b> <code>{html.escape(http_code_str, quote=True)}</code> (expected <code>{html.escape(str(transition['expectedStatus']), quote=True)}</code>)",
+        f"<b>Latency:</b> <code>{html.escape(str(transition['responseMs']), quote=True)} ms</code>",
+        f"<b>URL:</b> {html.escape(str(transition['url']), quote=True)}",
+    ]
+    if error_val:
+        lines.append(f"<b>Error:</b> <code>{html.escape(error_val, quote=True)}</code>")
+    lines.append(f"<b>Time:</b> <code>{html.escape(str(transition['checkedAt']), quote=True)}</code>")
+    if status_page_url:
+        escaped_page_url = html.escape(status_page_url, quote=True)
+        lines.append(f'<a href="{escaped_page_url}">View Status Dashboard</a>')
+    return "\n".join(lines)
+
+
+def send_telegram_alerts(
+    transitions: list[dict[str, Any]],
+    user_agent: str = "status-page-healthcheck/1.0",
+    settings: dict[str, Any] | None = None,
+) -> None:
+    """Send state-change messages via Telegram Bot API if token and chat ID are set."""
+    cfg, configured, reason = load_telegram_config()
+    if not configured:
+        print("[info] Telegram alerting skipped (STATUS_BOT_TELEGRAM_TOKEN or TELEGRAM_CHAT_ID unset).")
+        return
+    if cfg is None:
+        print(f"[info] Telegram alerting skipped ({reason}).")
+        return
+
+    for tr in transitions:
+        tag = "DOWN" if tr["status"] == "down" else "RECOVERED"
+        text_html = build_telegram_html(tr, settings=settings)
+        for chat_id in cfg["chat_ids"]:
+            try:
+                telegram_api_call(
+                    cfg["token"],
+                    "sendMessage",
+                    payload={
+                        "chat_id": chat_id,
+                        "text": text_html,
+                        "parse_mode": "HTML",
+                        "disable_web_page_preview": True,
+                    },
+                    user_agent=user_agent,
+                    timeout=15.0,
+                )
+                print(f"[alert] Telegram message sent for {tr['name']} ({tag}).")
+            except urllib.error.HTTPError as exc:
+                print(f"[error] Telegram alert failed for {tr['name']} (HTTP {exc.code}).", file=sys.stderr)
+            except Exception as exc:
+                print(f"[error] Telegram alert failed for {tr['name']} ({type(exc).__name__}).", file=sys.stderr)
 
 
 def send_smtp_alerts(
@@ -641,7 +808,15 @@ def dispatch_alerts(
     else:
         print("[info] Webhook alerting skipped (ALERT_WEBHOOK_URL unset).")
 
-    send_smtp_alerts(transitions, settings=settings, template_dir=template_dir)
+    try:
+        send_smtp_alerts(transitions, settings=settings, template_dir=template_dir)
+    except Exception as exc:
+        print(f"[error] SMTP alert delivery failed ({type(exc).__name__}).", file=sys.stderr)
+
+    try:
+        send_telegram_alerts(transitions, user_agent=user_agent, settings=settings)
+    except Exception as exc:
+        print(f"[error] Telegram alert delivery failed ({type(exc).__name__}).", file=sys.stderr)
 
 
 def run_checks(

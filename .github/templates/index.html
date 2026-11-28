@@ -1129,9 +1129,9 @@
         const raw = data.notifications;
         const channels = (typeof raw.channels === "object" && raw.channels) ? raw.channels : {};
         const activeSet = new Set(Array.isArray(raw.active) ? raw.active.map(String) : []);
-        const defaultLabels = { smtp: "SMTP", webhook: "Webhook" };
+        const defaultLabels = { smtp: "SMTP", telegram: "Telegram", webhook: "Webhook" };
 
-        const orderedKeys = ["smtp", "webhook"];
+        const orderedKeys = ["smtp", "telegram", "webhook"];
         activeSet.forEach((key) => {
           if (!orderedKeys.includes(key)) orderedKeys.push(key);
         });
