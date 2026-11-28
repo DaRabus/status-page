@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-28T09:45:18Z",
+  "generatedAt": "2026-11-28T10:15:48Z",
   "overallStatus": "operational",
   "schedule": {
     "cron": "*/15 * * * *",
@@ -9,11 +9,17 @@
   },
   "notifications": {
     "active": [
-      "smtp"
+      "smtp",
+      "telegram"
     ],
     "channels": {
       "smtp": {
         "label": "SMTP",
+        "configured": true,
+        "valid": true
+      },
+      "telegram": {
+        "label": "Telegram",
         "configured": true,
         "valid": true
       },
@@ -40,9 +46,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 773,
+      "responseMs": 885,
       "error": null,
-      "checkedAt": "2026-11-28T09:45:14Z",
+      "checkedAt": "2026-11-28T10:15:40Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -57,6 +63,12 @@
           "s": "up",
           "c": 200,
           "ms": 773
+        },
+        {
+          "t": "2026-11-28T10:15:40Z",
+          "s": "up",
+          "c": 200,
+          "ms": 885
         }
       ]
     },
@@ -68,9 +80,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 693,
+      "responseMs": 1064,
       "error": null,
-      "checkedAt": "2026-11-28T09:45:14Z",
+      "checkedAt": "2026-11-28T10:15:40Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -85,6 +97,12 @@
           "s": "up",
           "c": 200,
           "ms": 693
+        },
+        {
+          "t": "2026-11-28T10:15:40Z",
+          "s": "up",
+          "c": 200,
+          "ms": 1064
         }
       ]
     },
@@ -96,9 +114,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 1683,
+      "responseMs": 1723,
       "error": null,
-      "checkedAt": "2026-11-28T09:45:14Z",
+      "checkedAt": "2026-11-28T10:15:40Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -113,6 +131,12 @@
           "s": "up",
           "c": 200,
           "ms": 1683
+        },
+        {
+          "t": "2026-11-28T10:15:40Z",
+          "s": "up",
+          "c": 200,
+          "ms": 1723
         }
       ]
     },
@@ -124,9 +148,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 785,
+      "responseMs": 812,
       "error": null,
-      "checkedAt": "2026-11-28T09:45:14Z",
+      "checkedAt": "2026-11-28T10:15:40Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -141,6 +165,12 @@
           "s": "up",
           "c": 200,
           "ms": 785
+        },
+        {
+          "t": "2026-11-28T10:15:40Z",
+          "s": "up",
+          "c": 200,
+          "ms": 812
         }
       ]
     },
@@ -152,9 +182,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 709,
+      "responseMs": 1070,
       "error": null,
-      "checkedAt": "2026-11-28T09:45:14Z",
+      "checkedAt": "2026-11-28T10:15:40Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -169,6 +199,12 @@
           "s": "up",
           "c": 200,
           "ms": 709
+        },
+        {
+          "t": "2026-11-28T10:15:40Z",
+          "s": "up",
+          "c": 200,
+          "ms": 1070
         }
       ]
     },
@@ -180,9 +216,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 619,
+      "responseMs": 744,
       "error": null,
-      "checkedAt": "2026-11-28T09:45:14Z",
+      "checkedAt": "2026-11-28T10:15:40Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -197,6 +233,12 @@
           "s": "up",
           "c": 200,
           "ms": 619
+        },
+        {
+          "t": "2026-11-28T10:15:40Z",
+          "s": "up",
+          "c": 200,
+          "ms": 744
         }
       ]
     },
@@ -208,9 +250,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 689,
+      "responseMs": 996,
       "error": null,
-      "checkedAt": "2026-11-28T09:45:14Z",
+      "checkedAt": "2026-11-28T10:15:40Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -225,6 +267,12 @@
           "s": "up",
           "c": 200,
           "ms": 689
+        },
+        {
+          "t": "2026-11-28T10:15:40Z",
+          "s": "up",
+          "c": 200,
+          "ms": 996
         }
       ]
     },
@@ -236,9 +284,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 708,
+      "responseMs": 742,
       "error": null,
-      "checkedAt": "2026-11-28T09:45:14Z",
+      "checkedAt": "2026-11-28T10:15:40Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -253,6 +301,12 @@
           "s": "up",
           "c": 200,
           "ms": 708
+        },
+        {
+          "t": "2026-11-28T10:15:40Z",
+          "s": "up",
+          "c": 200,
+          "ms": 742
         }
       ]
     }
