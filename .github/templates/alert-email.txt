@@ -1,0 +1,10 @@
+${site_title} — ${headline}
+
+Service:  ${service}
+Section:  ${section}
+Status:   ${previous_status} -> ${status}
+URL:      ${url}
+HTTP:     ${http_code} (expected ${expected_status})
+Latency:  ${response_ms} ms
+Time:     ${timestamp}
+${error_line}${status_page_line}

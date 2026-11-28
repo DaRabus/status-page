@@ -1,0 +1,58 @@
+[
+  {
+    "name": "SuS Web",
+    "section": "Schwing & Stampf",
+    "url": "https://app.schwingundstampf.ch/ssr/health",
+    "expectedStatus": 200,
+    "timeoutSeconds": 10
+  },
+  {
+    "name": "SuS API",
+    "section": "Schwing & Stampf",
+    "url": "https://app.schwingundstampf.ch/api/healthz",
+    "expectedStatus": 200,
+    "timeoutSeconds": 10
+  },
+  {
+    "name": "Shelf Web",
+    "section": "Schwing & Stampf",
+    "url": "https://shelf.schwingundstampf.ch/",
+    "expectedStatus": 200,
+    "timeoutSeconds": 10
+  },
+  {
+    "name": "Shelf Auth",
+    "section": "Schwing & Stampf",
+    "url": "https://shelf.schwingundstampf.ch/auth/v1/health",
+    "expectedStatus": 200,
+    "timeoutSeconds": 10
+  },
+  {
+    "name": "Shelf Storage",
+    "section": "Schwing & Stampf",
+    "url": "https://shelf.schwingundstampf.ch/storage/v1/status",
+    "expectedStatus": 200,
+    "timeoutSeconds": 10
+  },
+  {
+    "name": "rabus.me",
+    "section": "Homelab",
+    "url": "https://rabus.me/api/health",
+    "expectedStatus": 200,
+    "timeoutSeconds": 10
+  },
+  {
+    "name": "Public Transport Spy",
+    "section": "Homelab",
+    "url": "https://pts.rabus.me/",
+    "expectedStatus": 200,
+    "timeoutSeconds": 10
+  },
+  {
+    "name": "Homelab Grafana",
+    "section": "Homelab",
+    "url": "https://grafana.rabus.me/api/health",
+    "expectedStatus": 200,
+    "timeoutSeconds": 10
+  }
+]

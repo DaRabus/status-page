@@ -1,0 +1,11 @@
+{
+  "siteTitle": "Rabus Project Status Page",
+  "siteSubtitle": "Live Service Telemetry",
+  "statusPageUrl": "https://status.rabus.me",
+  "maxHistory": 500,
+  "timelineSlots": 50,
+  "autoRefreshSeconds": 60,
+  "defaultTimeoutSeconds": 10,
+  "maxWorkers": 10,
+  "userAgent": "status-page-healthcheck/1.0"
+}

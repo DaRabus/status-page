@@ -1,0 +1,83 @@
+name: Status Check
+
+on:
+  schedule:
+    # Single source of truth for check cadence; the status dashboard reads this schedule automatically.
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: status-page-gh-pages
+  cancel-in-progress: false
+
+jobs:
+  check-status:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Checkout main configuration
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Prepare gh-pages workspace
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          AUTH_B64="$(printf "x-access-token:%s" "${GITHUB_TOKEN}" | base64 -w0)"
+          AUTH_HEADER="AUTHORIZATION: basic ${AUTH_B64}"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+          GHP_DIR="/tmp/gh-pages"
+
+          rm -rf "${GHP_DIR}"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            echo "Cloning existing gh-pages branch..."
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" clone \
+              --single-branch --branch gh-pages --depth 1 \
+              "${REPO_URL}" "${GHP_DIR}"
+          else
+            echo "Initializing new orphan gh-pages branch..."
+            mkdir -p "${GHP_DIR}"
+            git -C "${GHP_DIR}" init -b gh-pages
+            git -C "${GHP_DIR}" remote add origin "${REPO_URL}"
+          fi
+
+          git -C "${GHP_DIR}" config "http.https://github.com/.extraheader" "${AUTH_HEADER}"
+          git -C "${GHP_DIR}" config user.name "github-actions[bot]"
+          git -C "${GHP_DIR}" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Run health checks and update status page
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          ALERT_EMAIL_TO: ${{ vars.ALERT_EMAIL_TO || secrets.ALERT_EMAIL_TO }}
+          ALERT_EMAIL_FROM: ${{ vars.ALERT_EMAIL_FROM || secrets.ALERT_EMAIL_FROM }}
+        run: |
+          set -euo pipefail
+          cp .github/templates/index.html /tmp/gh-pages/index.html
+          touch /tmp/gh-pages/.nojekyll
+          python3 .github/scripts/check-health.py \
+            --config .github/status-config.json \
+            --settings .github/status-settings.json \
+            --email-template-dir .github/templates \
+            --status-file /tmp/gh-pages/status.json
+
+      - name: Publish gh-pages branch
+        run: |
+          set -euo pipefail
+          GHP_DIR="/tmp/gh-pages"
+          git -C "${GHP_DIR}" add index.html status.json .nojekyll
+          if git -C "${GHP_DIR}" diff --cached --quiet; then
+            echo "No changes to publish."
+          else
+            git -C "${GHP_DIR}" commit -m "chore(status): update health check results [skip ci]"
+            git -C "${GHP_DIR}" push origin gh-pages
+          fi
+          git -C "${GHP_DIR}" config --unset-all "http.https://github.com/.extraheader" || true

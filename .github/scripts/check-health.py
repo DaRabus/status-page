@@ -1,0 +1,645 @@
+#!/usr/bin/env python3
+"""Lightweight healthcheck runner and state-change alerter using Python stdlib only."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from email.message import EmailMessage
+import html
+import json
+import os
+import re
+import smtplib
+import ssl
+import string
+import sys
+import time
+from typing import Any
+import urllib.error
+import urllib.request
+
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "siteTitle": "System Status",
+    "siteSubtitle": "Live Service Telemetry",
+    "statusPageUrl": "",
+    "maxHistory": 500,
+    "timelineSlots": 50,
+    "autoRefreshSeconds": 60,
+    "defaultTimeoutSeconds": 10.0,
+    "maxWorkers": 10,
+    "userAgent": "status-page-healthcheck/1.0",
+}
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Redirect handler that stops on 3xx so callers can inspect redirect codes."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_DEFAULT_OPENER = urllib.request.build_opener()
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+def utc_now_iso() -> str:
+    """Return the current UTC timestamp in ISO-8601 format with Z suffix."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def slugify(value: str) -> str:
+    """Convert a string into a lowercase URL-safe identifier."""
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug or "service"
+
+
+def load_settings(path: str) -> dict[str, Any]:
+    """Load tunable settings from JSON, falling back to DEFAULT_SETTINGS if absent."""
+    merged = dict(DEFAULT_SETTINGS)
+    if path and os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if not isinstance(raw, dict):
+            raise ValueError(f"Settings file at {path} must be a JSON object.")
+        merged.update({k: v for k, v in raw.items() if v is not None})
+
+    merged["siteTitle"] = str(merged.get("siteTitle") or DEFAULT_SETTINGS["siteTitle"]).strip() or DEFAULT_SETTINGS["siteTitle"]
+    merged["siteSubtitle"] = str(merged.get("siteSubtitle") or DEFAULT_SETTINGS["siteSubtitle"]).strip() or DEFAULT_SETTINGS["siteSubtitle"]
+    raw_status_url = str(merged.get("statusPageUrl") or "").strip()
+    if raw_status_url.startswith(("http://", "https://")):
+        merged["statusPageUrl"] = raw_status_url
+    elif raw_status_url and "://" not in raw_status_url and ":" not in raw_status_url.split("/", 1)[0]:
+        merged["statusPageUrl"] = f"https://{raw_status_url}"
+    else:
+        merged["statusPageUrl"] = ""
+    merged["maxHistory"] = max(1, int(merged.get("maxHistory", 500)))
+    merged["timelineSlots"] = max(1, min(500, int(merged.get("timelineSlots", 50))))
+    merged["autoRefreshSeconds"] = max(5, int(merged.get("autoRefreshSeconds", 60)))
+    merged["defaultTimeoutSeconds"] = max(1.0, float(merged.get("defaultTimeoutSeconds", 10.0)))
+    merged["maxWorkers"] = max(1, int(merged.get("maxWorkers", 10)))
+    merged["userAgent"] = str(merged.get("userAgent") or DEFAULT_SETTINGS["userAgent"]).strip() or DEFAULT_SETTINGS["userAgent"]
+    return merged
+
+
+def parse_workflow_schedule(workflow_path: str) -> dict[str, str | None]:
+    """Read the cron schedule from a GitHub Actions workflow and derive human labels."""
+    fallback: dict[str, str | None] = {
+        "cron": None,
+        "cadenceShort": "Scheduled",
+        "cadenceLong": "on a schedule",
+    }
+    if not workflow_path or not os.path.exists(workflow_path):
+        return fallback
+
+    try:
+        with open(workflow_path, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return fallback
+
+    match = re.search(r"^\s*-\s*cron:\s*['\"]?([^'\"#\r\n]+?)['\"]?\s*(?:#.*)?$", text, re.MULTILINE)
+    if not match:
+        return fallback
+
+    expr = match.group(1).strip()
+    parts = expr.split()
+    if len(parts) != 5:
+        return {"cron": expr, "cadenceShort": expr, "cadenceLong": f"on schedule ({expr})"}
+
+    minute, hour, dom, month, dow = parts
+    if dom == "*" and month == "*" and dow == "*":
+        m_min = re.fullmatch(r"\*/(\d+)", minute)
+        if m_min and hour == "*":
+            n = max(1, int(m_min.group(1)))
+            return {
+                "cron": expr,
+                "cadenceShort": f"{n} min",
+                "cadenceLong": "every minute" if n == 1 else f"every {n} minutes",
+            }
+        if re.fullmatch(r"\d+", minute):
+            if hour == "*":
+                return {"cron": expr, "cadenceShort": "1 hr", "cadenceLong": "every hour"}
+            m_hr = re.fullmatch(r"\*/(\d+)", hour)
+            if m_hr:
+                n = max(1, int(m_hr.group(1)))
+                return {
+                    "cron": expr,
+                    "cadenceShort": f"{n} hr",
+                    "cadenceLong": "every hour" if n == 1 else f"every {n} hours",
+                }
+            if re.fullmatch(r"\d+", hour):
+                return {"cron": expr, "cadenceShort": "24 hr", "cadenceLong": "daily"}
+
+    return {"cron": expr, "cadenceShort": expr, "cadenceLong": f"on schedule ({expr})"}
+
+
+def load_config(path: str, default_timeout: float = 10.0) -> list[dict[str, Any]]:
+    """Load and validate the endpoint configuration array."""
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, list):
+        raise ValueError(f"Config at {path} must be a JSON array.")
+    validated: list[dict[str, Any]] = []
+    for idx, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise ValueError(f"Config entry at index {idx} must be an object.")
+        name = str(item.get("name", "")).strip()
+        url = str(item.get("url", "")).strip()
+        if not name or not url:
+            raise ValueError(f"Config entry at index {idx} requires 'name' and 'url'.")
+        section = str(item.get("section", "Services")).strip() or "Services"
+        expected_status = int(item.get("expectedStatus", 200))
+        timeout_seconds = float(item.get("timeoutSeconds", default_timeout))
+        validated.append(
+            {
+                "name": name,
+                "section": section,
+                "url": url,
+                "expectedStatus": expected_status,
+                "timeoutSeconds": max(1.0, timeout_seconds),
+            }
+        )
+    return validated
+
+
+def load_previous_status(path: str) -> dict[str, Any]:
+    """Load prior status.json if present and valid; return empty dict otherwise."""
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"[warn] Could not read existing status file {path}: {exc}", file=sys.stderr)
+        return {}
+
+
+def check_endpoint(endpoint: dict[str, Any], user_agent: str = "status-page-healthcheck/1.0") -> dict[str, Any]:
+    """Probe a single HTTP endpoint and measure response status and latency."""
+    url = endpoint["url"]
+    expected = endpoint["expectedStatus"]
+    timeout = endpoint["timeoutSeconds"]
+    checked_at = utc_now_iso()
+
+    req = urllib.request.Request(
+        url,
+        method="GET",
+        headers={
+            "User-Agent": user_agent,
+            "Accept": "*/*",
+        },
+    )
+    opener = _NO_REDIRECT_OPENER if 300 <= expected < 400 else _DEFAULT_OPENER
+
+    http_code = 0
+    error_msg: str | None = None
+    started = time.perf_counter()
+
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            http_code = int(resp.getcode() or 0)
+    except urllib.error.HTTPError as exc:
+        http_code = int(exc.code or 0)
+        if http_code != expected:
+            error_msg = f"HTTP {http_code}: {exc.reason}"
+    except urllib.error.URLError as exc:
+        error_msg = str(exc.reason)
+    except (TimeoutError, OSError) as exc:
+        error_msg = str(exc)
+
+    elapsed_ms = max(1, round((time.perf_counter() - started) * 1000))
+    status = "up" if http_code == expected else "down"
+    if status == "down" and error_msg is None:
+        error_msg = f"Expected HTTP {expected}, got {http_code}"
+
+    return {
+        "endpoint": endpoint,
+        "status": status,
+        "httpCode": http_code,
+        "responseMs": elapsed_ms,
+        "error": error_msg,
+        "checkedAt": checked_at,
+    }
+
+
+def write_json_atomic(path: str, payload: dict[str, Any]) -> None:
+    """Atomically write JSON payload to path, creating parent directories if needed."""
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{path}.tmp.{os.getpid()}"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2)
+        fh.write("\n")
+    os.replace(tmp_path, path)
+
+
+def build_alert_text(transition: dict[str, Any]) -> str:
+    """Format a concise single-line summary for webhook chat integrations."""
+    tag = "DOWN" if transition["status"] == "down" else "RECOVERED"
+    code_str = str(transition["httpCode"]) if transition["httpCode"] else "ERR"
+    return (
+        f"[{tag}] {transition['section']} — {transition['name']} "
+        f"(HTTP {code_str}, {transition['responseMs']}ms) {transition['url']}"
+    )
+
+
+def send_webhook_alert(
+    webhook_url: str,
+    transition: dict[str, Any],
+    user_agent: str = "status-page-healthcheck/1.0",
+) -> None:
+    """POST a JSON state-change payload to ALERT_WEBHOOK_URL."""
+    summary = build_alert_text(transition)
+    payload = {
+        "service": transition["name"],
+        "section": transition["section"],
+        "status": transition["status"].upper(),
+        "previousStatus": transition["previousStatus"].upper(),
+        "httpCode": transition["httpCode"],
+        "expectedStatus": transition["expectedStatus"],
+        "responseMs": transition["responseMs"],
+        "timestamp": transition["checkedAt"],
+        "url": transition["url"],
+        "error": transition["error"],
+        "content": summary,
+        "text": summary,
+    }
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        webhook_url,
+        data=data,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": user_agent,
+        },
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        if resp.status >= 400:
+            raise RuntimeError(f"Webhook returned HTTP {resp.status}")
+
+
+def render_alert_email(
+    transition: dict[str, Any],
+    settings: dict[str, Any] | None = None,
+    template_dir: str = ".github/templates",
+) -> tuple[str, str, str | None]:
+    """Render subject, plain-text body, and optional HTML body from email templates."""
+    cfg = settings or DEFAULT_SETTINGS
+    is_down = transition["status"] == "down"
+    tag = "DOWN" if is_down else "RECOVERED"
+    headline = "Service Outage Detected" if is_down else "Service Recovered"
+    subject = f"[{tag}] {transition['section']} — {transition['name']}"
+
+    http_code_str = str(transition["httpCode"]) if transition["httpCode"] else "Connection Error"
+    error_val = str(transition.get("error") or "").strip()
+    status_page_url = str(cfg.get("statusPageUrl") or "").strip()
+
+    error_line = f"Error:    {error_val}\n" if error_val else ""
+    status_page_line = f"\nStatus Page: {status_page_url}\n" if status_page_url else ""
+
+    text_vars = {
+        "site_title": str(cfg.get("siteTitle") or DEFAULT_SETTINGS["siteTitle"]),
+        "headline": headline,
+        "tag": tag,
+        "service": str(transition["name"]),
+        "section": str(transition["section"]),
+        "status": str(transition["status"]).upper(),
+        "previous_status": str(transition["previousStatus"]).upper(),
+        "url": str(transition["url"]),
+        "http_code": http_code_str,
+        "expected_status": str(transition["expectedStatus"]),
+        "response_ms": str(transition["responseMs"]),
+        "timestamp": str(transition["checkedAt"]),
+        "error": error_val,
+        "error_line": error_line,
+        "status_page_url": status_page_url,
+        "status_page_line": status_page_line,
+    }
+
+    txt_path = os.path.join(template_dir, "alert-email.txt") if template_dir else ""
+    if txt_path and os.path.exists(txt_path):
+        with open(txt_path, "r", encoding="utf-8") as fh:
+            text_body = string.Template(fh.read()).safe_substitute(text_vars)
+    else:
+        fallback_tpl = (
+            "${site_title} — ${headline}\n\n"
+            "Service:  ${service}\n"
+            "Section:  ${section}\n"
+            "Status:   ${previous_status} -> ${status}\n"
+            "URL:      ${url}\n"
+            "HTTP:     ${http_code} (expected ${expected_status})\n"
+            "Latency:  ${response_ms} ms\n"
+            "Time:     ${timestamp}\n"
+            "${error_line}${status_page_line}"
+        )
+        text_body = string.Template(fallback_tpl).safe_substitute(text_vars)
+
+    html_body: str | None = None
+    html_path = os.path.join(template_dir, "alert-email.html") if template_dir else ""
+    if html_path and os.path.exists(html_path):
+        accent_color = "#ef4444" if is_down else "#10b981"
+        pill_bg = "#2c1418" if is_down else "#0d2922"
+        pill_border = "#7f1d1d" if is_down else "#065f46"
+
+        error_block = ""
+        if error_val:
+            error_block = (
+                '<div style="margin-top:14px;padding:12px 14px;border-radius:8px;'
+                'background-color:#2c1418;border:1px solid #7f1d1d;color:#fecaca;'
+                "font-size:13px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;\">"
+                f"<strong>Error:</strong> {html.escape(error_val, quote=True)}</div>"
+            )
+
+        status_page_block = ""
+        if status_page_url:
+            escaped_page_url = html.escape(status_page_url, quote=True)
+            status_page_block = (
+                '<div style="margin-top:18px;">'
+                f'<a href="{escaped_page_url}" style="display:inline-block;padding:10px 16px;'
+                "border-radius:8px;background-color:#151b26;border:1px solid #334155;"
+                "color:#f1f5f9;font-size:13px;font-weight:600;text-decoration:none;\">"
+                "View Status Dashboard &rarr;</a></div>"
+            )
+
+        html_vars = {
+            key: html.escape(val, quote=True)
+            for key, val in text_vars.items()
+        }
+        html_vars.update(
+            {
+                "accent_color": accent_color,
+                "pill_bg": pill_bg,
+                "pill_border": pill_border,
+                "error_block": error_block,
+                "status_page_block": status_page_block,
+            }
+        )
+        with open(html_path, "r", encoding="utf-8") as fh:
+            html_body = string.Template(fh.read()).safe_substitute(html_vars)
+
+    return subject, text_body, html_body
+
+
+def send_smtp_alerts(
+    transitions: list[dict[str, Any]],
+    settings: dict[str, Any] | None = None,
+    template_dir: str = ".github/templates",
+) -> None:
+    """Send state-change emails via SMTP if SMTP_HOST and ALERT_EMAIL_TO are set."""
+    smtp_host = os.environ.get("SMTP_HOST", "").strip()
+    email_to_raw = os.environ.get("ALERT_EMAIL_TO", "").strip()
+    if not smtp_host or not email_to_raw:
+        print("[info] SMTP alerting skipped (SMTP_HOST or ALERT_EMAIL_TO unset).")
+        return
+
+    port_raw = os.environ.get("SMTP_PORT", "").strip()
+    smtp_port = int(port_raw) if port_raw else 587
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_pass = os.environ.get("SMTP_PASS", "").strip()
+    email_from = os.environ.get("ALERT_EMAIL_FROM", "").strip() or smtp_user or "status-page@localhost"
+    recipients = [addr.strip() for addr in email_to_raw.split(",") if addr.strip()]
+    if not recipients:
+        print("[info] SMTP alerting skipped (no valid ALERT_EMAIL_TO addresses).")
+        return
+
+    context = ssl.create_default_context()
+    try:
+        if smtp_port == 465:
+            server: smtplib.SMTP = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15, context=context)
+        else:
+            server = smtplib.SMTP(smtp_host, smtp_port, timeout=15)
+            server.ehlo()
+            server.starttls(context=context)
+            server.ehlo()
+
+        with server:
+            if smtp_user and smtp_pass:
+                server.login(smtp_user, smtp_pass)
+            for tr in transitions:
+                tag = "DOWN" if tr["status"] == "down" else "RECOVERED"
+                subject, text_body, html_body = render_alert_email(
+                    tr,
+                    settings=settings,
+                    template_dir=template_dir,
+                )
+                msg = EmailMessage()
+                msg["Subject"] = subject
+                msg["From"] = email_from
+                msg["To"] = ", ".join(recipients)
+                msg.set_content(text_body)
+                if html_body is not None:
+                    msg.add_alternative(html_body, subtype="html")
+                server.send_message(msg)
+                print(f"[alert] SMTP email sent for {tr['name']} ({tag}).")
+    except Exception as exc:
+        print(f"[error] SMTP alert delivery failed: {exc}", file=sys.stderr)
+
+
+def dispatch_alerts(
+    transitions: list[dict[str, Any]],
+    dry_run: bool,
+    user_agent: str = "status-page-healthcheck/1.0",
+    settings: dict[str, Any] | None = None,
+    template_dir: str = ".github/templates",
+) -> None:
+    """Send notifications for UP<->DOWN transitions via configured channels."""
+    if not transitions:
+        return
+    if dry_run:
+        for tr in transitions:
+            print(
+                f"[dry-run] Would alert: {tr['section']} / {tr['name']} "
+                f"{tr['previousStatus'].upper()} -> {tr['status'].upper()}"
+            )
+        return
+
+    webhook_url = os.environ.get("ALERT_WEBHOOK_URL", "").strip()
+    if webhook_url:
+        for tr in transitions:
+            try:
+                send_webhook_alert(webhook_url, tr, user_agent=user_agent)
+                print(
+                    f"[alert] Webhook sent for {tr['name']} "
+                    f"({tr['previousStatus'].upper()} -> {tr['status'].upper()})."
+                )
+            except Exception as exc:
+                print(f"[error] Webhook alert failed for {tr['name']}: {exc}", file=sys.stderr)
+    else:
+        print("[info] Webhook alerting skipped (ALERT_WEBHOOK_URL unset).")
+
+    send_smtp_alerts(transitions, settings=settings, template_dir=template_dir)
+
+
+def run_checks(
+    config_path: str,
+    status_path: str,
+    settings_path: str = ".github/status-settings.json",
+    max_history: int | None = None,
+    dry_run: bool = False,
+    email_template_dir: str = ".github/templates",
+    workflow_path: str = ".github/workflows/status-check.yml",
+) -> int:
+    """Execute health checks, update history in status_path, and alert on transitions."""
+    settings = load_settings(settings_path)
+    schedule = parse_workflow_schedule(workflow_path)
+    effective_max_history = max(1, max_history) if max_history is not None else settings["maxHistory"]
+    endpoints = load_config(config_path, default_timeout=settings["defaultTimeoutSeconds"])
+
+    prev_data = load_previous_status(status_path)
+    prev_list = prev_data.get("endpoints", []) if isinstance(prev_data.get("endpoints"), list) else []
+
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    by_url: dict[str, dict[str, Any]] = {}
+    for item in prev_list:
+        if not isinstance(item, dict):
+            continue
+        sec = str(item.get("section", "Services"))
+        name = str(item.get("name", ""))
+        url = str(item.get("url", ""))
+        if name:
+            by_key[(sec, name)] = item
+        if url:
+            by_url[url] = item
+
+    workers = min(settings["maxWorkers"], max(1, len(endpoints)))
+    user_agent = settings["userAgent"]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda ep: check_endpoint(ep, user_agent=user_agent), endpoints))
+
+    updated_endpoints: list[dict[str, Any]] = []
+    transitions: list[dict[str, Any]] = []
+
+    for res in results:
+        ep = res["endpoint"]
+        prev_ep = by_key.get((ep["section"], ep["name"])) or by_url.get(ep["url"]) or {}
+        prev_status = prev_ep.get("status")
+        prev_history = prev_ep.get("history", [])
+        if not isinstance(prev_history, list):
+            prev_history = []
+
+        entry: dict[str, Any] = {
+            "t": res["checkedAt"],
+            "s": res["status"],
+            "c": res["httpCode"],
+            "ms": res["responseMs"],
+        }
+        if res["error"]:
+            entry["e"] = res["error"]
+
+        history = (prev_history + [entry])[-effective_max_history:]
+        up_count = sum(1 for item in history if isinstance(item, dict) and item.get("s") == "up")
+        uptime_pct = round(100.0 * up_count / len(history), 2) if history else 0.0
+
+        changed = prev_status in ("up", "down") and prev_status != res["status"]
+        last_change_at = res["checkedAt"] if changed else (prev_ep.get("lastChangeAt") or res["checkedAt"])
+
+        if changed:
+            transitions.append(
+                {
+                    "section": ep["section"],
+                    "name": ep["name"],
+                    "url": ep["url"],
+                    "status": res["status"],
+                    "previousStatus": prev_status,
+                    "httpCode": res["httpCode"],
+                    "expectedStatus": ep["expectedStatus"],
+                    "responseMs": res["responseMs"],
+                    "error": res["error"],
+                    "checkedAt": res["checkedAt"],
+                }
+            )
+
+        updated_endpoints.append(
+            {
+                "id": slugify(f"{ep['section']}-{ep['name']}"),
+                "section": ep["section"],
+                "name": ep["name"],
+                "url": ep["url"],
+                "expectedStatus": ep["expectedStatus"],
+                "status": res["status"],
+                "httpCode": res["httpCode"],
+                "responseMs": res["responseMs"],
+                "error": res["error"],
+                "checkedAt": res["checkedAt"],
+                "lastChangeAt": last_change_at,
+                "uptimePercent": uptime_pct,
+                "history": history,
+            }
+        )
+
+    up_total = sum(1 for item in updated_endpoints if item["status"] == "up")
+    if updated_endpoints and up_total == len(updated_endpoints):
+        overall = "operational"
+    elif updated_endpoints and up_total == 0:
+        overall = "outage"
+    else:
+        overall = "degraded"
+
+    payload = {
+        "schemaVersion": 1,
+        "generatedAt": utc_now_iso(),
+        "overallStatus": overall,
+        "schedule": schedule,
+        "settings": {
+            "siteTitle": settings["siteTitle"],
+            "siteSubtitle": settings["siteSubtitle"],
+            "maxHistory": effective_max_history,
+            "timelineSlots": settings["timelineSlots"],
+            "autoRefreshSeconds": settings["autoRefreshSeconds"],
+        },
+        "endpoints": updated_endpoints,
+    }
+    write_json_atomic(status_path, payload)
+
+    print(f"Health check summary ({overall}): {up_total}/{len(updated_endpoints)} operational")
+    for item in updated_endpoints:
+        marker = " [CHANGED]" if any(t["name"] == item["name"] and t["section"] == item["section"] for t in transitions) else ""
+        print(
+            f"  - [{item['status'].upper():4s}] {item['section']} / {item['name']} "
+            f"(HTTP {item['httpCode']}, {item['responseMs']}ms){marker}"
+        )
+
+    dispatch_alerts(
+        transitions,
+        dry_run=dry_run,
+        user_agent=user_agent,
+        settings=settings,
+        template_dir=email_template_dir,
+    )
+    return 0
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    """Parse CLI arguments."""
+    parser = argparse.ArgumentParser(description="Run endpoint health checks and update status.json.")
+    parser.add_argument("--config", default=".github/status-config.json", help="Path to status-config.json")
+    parser.add_argument("--settings", default=".github/status-settings.json", help="Path to status-settings.json")
+    parser.add_argument("--email-template-dir", default=".github/templates", help="Directory containing alert-email.txt and alert-email.html")
+    parser.add_argument("--workflow", default=".github/workflows/status-check.yml", help="Path to GitHub Actions workflow YAML to read cron schedule")
+    parser.add_argument("--status-file", default="status.json", help="Path to output status.json")
+    parser.add_argument("--max-history", type=int, default=None, help="Override maxHistory from status-settings.json")
+    parser.add_argument("--dry-run", action="store_true", help="Write status file without sending alerts")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint."""
+    args = parse_args(argv if argv is not None else sys.argv[1:])
+    return run_checks(
+        config_path=args.config,
+        status_path=args.status_file,
+        settings_path=args.settings,
+        max_history=args.max_history,
+        dry_run=args.dry_run,
+        email_template_dir=args.email_template_dir,
+        workflow_path=args.workflow,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
