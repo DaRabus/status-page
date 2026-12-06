@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T00:35:07Z",
-  "overallStatus": "degraded",
+  "generatedAt": "2026-12-06T08:13:59Z",
+  "overallStatus": "operational",
   "schedule": {
     "cron": "*/15 * * * *",
     "cadenceShort": "15 min",
@@ -46,9 +46,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 626,
+      "responseMs": 851,
       "error": null,
-      "checkedAt": "2026-12-06T00:34:54Z",
+      "checkedAt": "2026-12-06T08:13:55Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -171,6 +171,12 @@
           "s": "up",
           "c": 200,
           "ms": 626
+        },
+        {
+          "t": "2026-12-06T08:13:55Z",
+          "s": "up",
+          "c": 200,
+          "ms": 851
         }
       ]
     },
@@ -182,9 +188,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 829,
+      "responseMs": 818,
       "error": null,
-      "checkedAt": "2026-12-06T00:34:54Z",
+      "checkedAt": "2026-12-06T08:13:55Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -307,6 +313,12 @@
           "s": "up",
           "c": 200,
           "ms": 829
+        },
+        {
+          "t": "2026-12-06T08:13:55Z",
+          "s": "up",
+          "c": 200,
+          "ms": 818
         }
       ]
     },
@@ -318,9 +330,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 1393,
+      "responseMs": 1601,
       "error": null,
-      "checkedAt": "2026-12-06T00:34:54Z",
+      "checkedAt": "2026-12-06T08:13:55Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -443,6 +455,12 @@
           "s": "up",
           "c": 200,
           "ms": 1393
+        },
+        {
+          "t": "2026-12-06T08:13:55Z",
+          "s": "up",
+          "c": 200,
+          "ms": 1601
         }
       ]
     },
@@ -454,9 +472,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 736,
+      "responseMs": 717,
       "error": null,
-      "checkedAt": "2026-12-06T00:34:54Z",
+      "checkedAt": "2026-12-06T08:13:55Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -579,6 +597,12 @@
           "s": "up",
           "c": 200,
           "ms": 736
+        },
+        {
+          "t": "2026-12-06T08:13:55Z",
+          "s": "up",
+          "c": 200,
+          "ms": 717
         }
       ]
     },
@@ -590,9 +614,9 @@
       "expectedStatus": 200,
       "status": "up",
       "httpCode": 200,
-      "responseMs": 838,
+      "responseMs": 803,
       "error": null,
-      "checkedAt": "2026-12-06T00:34:54Z",
+      "checkedAt": "2026-12-06T08:13:55Z",
       "lastChangeAt": "2026-11-28T09:22:35Z",
       "uptimePercent": 100.0,
       "history": [
@@ -715,6 +739,12 @@
           "s": "up",
           "c": 200,
           "ms": 838
+        },
+        {
+          "t": "2026-12-06T08:13:55Z",
+          "s": "up",
+          "c": 200,
+          "ms": 803
         }
       ]
     },
@@ -724,13 +754,13 @@
       "name": "rabus.me",
       "url": "https://rabus.me/api/health",
       "expectedStatus": 200,
-      "status": "down",
-      "httpCode": 0,
-      "responseMs": 10067,
-      "error": "The read operation timed out",
-      "checkedAt": "2026-12-06T00:34:54Z",
-      "lastChangeAt": "2026-12-06T00:34:54Z",
-      "uptimePercent": 95.0,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 703,
+      "error": null,
+      "checkedAt": "2026-12-06T08:13:55Z",
+      "lastChangeAt": "2026-12-06T08:13:55Z",
+      "uptimePercent": 95.24,
       "history": [
         {
           "t": "2026-11-28T09:22:35Z",
@@ -852,6 +882,12 @@
           "c": 0,
           "ms": 10067,
           "e": "The read operation timed out"
+        },
+        {
+          "t": "2026-12-06T08:13:55Z",
+          "s": "up",
+          "c": 200,
+          "ms": 703
         }
       ]
     },
@@ -861,13 +897,13 @@
       "name": "Public Transport Spy",
       "url": "https://pts.rabus.me/",
       "expectedStatus": 200,
-      "status": "down",
-      "httpCode": 0,
-      "responseMs": 10178,
-      "error": "The read operation timed out",
-      "checkedAt": "2026-12-06T00:34:54Z",
-      "lastChangeAt": "2026-12-06T00:34:54Z",
-      "uptimePercent": 95.0,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 669,
+      "error": null,
+      "checkedAt": "2026-12-06T08:13:55Z",
+      "lastChangeAt": "2026-12-06T08:13:55Z",
+      "uptimePercent": 95.24,
       "history": [
         {
           "t": "2026-11-28T09:22:35Z",
@@ -989,6 +1025,12 @@
           "c": 0,
           "ms": 10178,
           "e": "The read operation timed out"
+        },
+        {
+          "t": "2026-12-06T08:13:55Z",
+          "s": "up",
+          "c": 200,
+          "ms": 669
         }
       ]
     },
@@ -998,13 +1040,13 @@
       "name": "Homelab Grafana",
       "url": "https://grafana.rabus.me/api/health",
       "expectedStatus": 200,
-      "status": "down",
-      "httpCode": 0,
-      "responseMs": 10111,
-      "error": "The read operation timed out",
-      "checkedAt": "2026-12-06T00:34:54Z",
-      "lastChangeAt": "2026-12-06T00:34:54Z",
-      "uptimePercent": 95.0,
+      "status": "up",
+      "httpCode": 200,
+      "responseMs": 587,
+      "error": null,
+      "checkedAt": "2026-12-06T08:13:55Z",
+      "lastChangeAt": "2026-12-06T08:13:55Z",
+      "uptimePercent": 95.24,
       "history": [
         {
           "t": "2026-11-28T09:22:35Z",
@@ -1126,6 +1168,12 @@
           "c": 0,
           "ms": 10111,
           "e": "The read operation timed out"
+        },
+        {
+          "t": "2026-12-06T08:13:55Z",
+          "s": "up",
+          "c": 200,
+          "ms": 587
         }
       ]
     }
